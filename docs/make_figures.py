@@ -4,17 +4,20 @@
     python docs/make_figures.py
 
 Inputs:  docs/data/step_response_onboard.csv  (python tools/step_plot.py, on the ESP32)
+         docs/data/link_measurements.json     (network bring-up: status console + UDP probes)
          MEASURED below                       (smoke test / status console, see README)
 Outputs: docs/img/*.svg
 """
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import matplotlib
 
 matplotlib.use("Agg")
+matplotlib.rcParams["svg.hashsalt"] = "diffbot"  # stable element ids: regenerating only changes what changed
 import matplotlib.pyplot as plt  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent
@@ -91,7 +94,7 @@ def step_response(theme: str):
     fig.text(0.075, 0.905, "PI + back-EMF / inertia / friction feed-forward · 0.0 % steady-state error on both wheels",
              color=th["ink2"], fontsize=9.5)
     fig.subplots_adjust(left=0.075, right=0.985, top=0.86, bottom=0.1, hspace=0.12)
-    fig.savefig(IMG / f"step_response_{theme}.svg", facecolor=th["surface"])
+    fig.savefig(IMG / f"step_response_{theme}.svg", facecolor=th["surface"], metadata={"Date": None})
     plt.close(fig)
 
 
@@ -121,7 +124,7 @@ def wake_jitter(theme: str):
     fig.text(0.012, 0.865, "orange = before the task-affinity fix · blue = shipping configuration · 0 missed periods in every case",
              color=th["ink2"], fontsize=9.5)
     fig.subplots_adjust(left=0.32, right=0.98, top=0.8, bottom=0.17)
-    fig.savefig(IMG / f"wake_jitter_{theme}.svg", facecolor=th["surface"])
+    fig.savefig(IMG / f"wake_jitter_{theme}.svg", facecolor=th["surface"], metadata={"Date": None})
     plt.close(fig)
 
 
@@ -241,14 +244,19 @@ def architecture(theme: str):
     body += f'<text x="784" y="486" text-anchor="middle" font-size="11" fill="{c["pc"]}">↓ /cmd_vel · /estop</text>'
     # PC card
     body += f'<rect x="868" y="64" width="308" height="452" rx="16" fill="{c["card"]}" stroke="{c["stroke"]}"/>'
-    body += f'<text x="890" y="96" font-size="16" font-weight="700" fill="{c["ink"]}">PC · Docker Desktop</text>'
-    body += pill(890, 270, 264, "micro-ROS agent", "UDP ⇄ DDS bridge", c["pc"], c["pc_t"], h=56)
-    body += arrow(1022, 268, 1022, 196, c["pc"])
-    body += pill(890, 140, 264, "ROS 2 Jazzy graph", "DDS · domain 0", c["pc"], c["pc_t"], h=54)
+    body += f'<text x="890" y="96" font-size="16" font-weight="700" fill="{c["ink"]}">PC · Windows + Docker Desktop</text>'
+    body += pill(890, 118, 264, "ROS 2 Jazzy graph", "DDS · domain 0", c["pc"], c["pc_t"], h=48)
+    body += arrow(1022, 212, 1022, 168, c["pc"])
+    body += pill(890, 214, 264, "micro-ROS agent", "container · UDP ⇄ DDS · 127.0.0.1:8889", c["pc"], c["pc_t"], h=48)
+    body += arrow(1022, 280, 1022, 264, c["pc"])
+    # the relay is a native process, not a container: dashed outline
+    body += (f'<rect x="890" y="282" width="264" height="48" rx="10" fill="{c["bg"]}" stroke="{c["pc"]}" '
+             f'stroke-opacity="0.8" stroke-dasharray="5 3"/>'
+             f'<text x="1022" y="303" text-anchor="middle" font-size="13" font-weight="600" fill="{c["ink"]}">UDP relay · native</text>'
+             f'<text x="1022" y="320" text-anchor="middle" font-size="11" fill="{c["ink2"]}">:8888 → localhost, past Docker\'s UDP proxy</text>')
     for i, (a, b) in enumerate([("RViz2", "+ robot_state_publisher"), ("Teleop", "teleop_twist_keyboard"),
                                 ("ros2 CLI", "e2e test · hz · echo")]):
         body += pill(890, 352 + i * 54, 264, a, b, c["pc"], c["bg"], h=46)
-    body += f'<text x="1022" y="124" text-anchor="middle" font-size="11" fill="{c["ink2"]}">RViz2, teleop and CLI tools join the same DDS graph</text>'
 
     markers = "".join(
         f'<marker id="ah-{col[1:]}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">'
@@ -263,10 +271,150 @@ def architecture(theme: str):
     (IMG / f"architecture_{theme}.svg").write_text(svg, encoding="utf-8")
 
 
+# --------------------------------------------------------------------------------------------
+# Network bring-up figures (docs/data/link_measurements.json)
+# --------------------------------------------------------------------------------------------
+def read_link():
+    return json.loads((ROOT / "data" / "link_measurements.json").read_text(encoding="utf-8"))
+
+
+IDLE = {"light": "#d5dae1", "dark": "#30363d"}
+
+
+def link_timeline(theme: str):
+    th, d = THEMES[theme], read_link()["session_timeline"]
+    dt = d["sample_s"]
+    plt.rcParams.update({"font.family": "sans-serif", "svg.fonttype": "path"})
+    fig, ax = plt.subplots(figsize=(9, 2.9), facecolor=th["surface"])
+    style(ax, th)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=th["grid"], linewidth=0.8)
+    runs = d["runs"][::-1]
+    for y, run in enumerate(runs):
+        segs, start = [], 0  # merge consecutive samples with the same state
+        st = run["states"]
+        for i in range(1, len(st) + 1):
+            if i == len(st) or st[i] != st[start]:
+                segs.append((start * dt, (i - start) * dt, st[start]))
+                start = i
+        for x0, w, state in segs:
+            up = state == "connected"
+            ax.barh(y, w, left=x0, height=0.52, color=th["s1"] if up else IDLE[theme],
+                    edgecolor=th["surface"], linewidth=2)
+            if w >= (60 if not up else 30):
+                ax.text(x0 + w / 2, y, "connected" if up else "waiting for agent", ha="center", va="center",
+                        fontsize=9, weight="bold" if up else "normal",
+                        color=(th["surface"] if theme == "dark" else th["ink"]) if up else th["ink"])
+        drops = sum(1 for a, b in zip(st, st[1:]) if a == "connected" and b != "connected")
+        sessions = sum(1 for a, b in zip(["waiting"] + st, st) if b == "connected" and a != "connected")
+        ax.text(len(st) * dt + 3, y, f"{sessions} session{'s' * (sessions != 1)}, {drops} lost",
+                va="center", fontsize=9.5, color=th["ink"], weight="bold")
+    ax.set_yticks(range(len(runs)), [r["label"] for r in runs])
+    ax.tick_params(axis="y", labelsize=10, colors=th["ink"])
+    ax.set_xlim(0, len(runs[0]["states"]) * dt + 52)
+    ax.set_xticks(range(0, len(runs[0]["states"]) * dt + 1, 30))
+    ax.set_xlabel("seconds since boot   ·   robot status sampled every 10 s", color=th["ink2"], fontsize=9.5)
+    fig.suptitle("ROS 2 link from boot, same Wi-Fi and PC", x=0.012, ha="left", y=0.96, color=th["ink"],
+                 fontsize=13, weight="bold")
+    fig.text(0.012, 0.83, "only the firmware's session handling differs · wheels stop on their own 300 ms command timeout either way",
+             color=th["ink2"], fontsize=9.5)
+    fig.subplots_adjust(left=0.3, right=0.985, top=0.74, bottom=0.2)
+    fig.savefig(IMG / f"link_timeline_{theme}.svg", facecolor=th["surface"], metadata={"Date": None})
+    plt.close(fig)
+
+
+def udp_latency(theme: str):
+    th, d = THEMES[theme], read_link()["udp_latency"]
+    plt.rcParams.update({"font.family": "sans-serif", "svg.fonttype": "path"})
+    fig, ax = plt.subplots(figsize=(9, 3.7), facecolor=th["surface"])
+    style(ax, th)
+    ax.grid(axis="y", visible=False)
+    ax.grid(axis="x", color=th["grid"], linewidth=0.8, which="major")
+    ax.set_xscale("log")
+    runs = d["runs"][::-1]
+    for y, r in enumerate(runs):
+        lan, loc = r["lan"]["p99"], r.get("local", {}).get("p99")
+        close = loc is not None and lan / loc < 1.6  # the two dots nearly coincide
+        if loc is not None:
+            ax.plot([loc, lan], [y, y], color=th["axis"], lw=2, zorder=1)
+            ax.scatter([loc], [y], s=90, color=th["s1"], edgecolor=th["surface"], linewidth=2, zorder=3)
+            if not close:
+                ax.text(loc, y + 0.27, f"{loc:.0f} ms", ha="center", fontsize=9, color=th["ink"])
+        ax.scatter([lan], [y], s=90, color=th["s2"], edgecolor=th["surface"], linewidth=2, zorder=3)
+        if close:  # one label to the left: localhost / LAN
+            ax.text(loc / 1.25, y, f"both slow: {loc:.0f} / {lan:.0f} ms", ha="right", va="center", fontsize=9,
+                    color=th["ink"])
+        else:
+            ax.text(lan, y + 0.27, f"{lan:.0f} ms", ha="center", fontsize=9, color=th["ink"])
+    ax.axvline(250, color=th["ink2"], lw=1, ls=(0, (3, 3)))
+    ax.text(262, len(runs) - 0.45, "robot gives up\nat 250 ms", fontsize=8.5, color=th["ink2"], va="top")
+    ax.axvline(d["native_p99_ms"], color=th["ref"], lw=1, ls=(0, (1, 2)))
+    ax.text(d["native_p99_ms"] * 1.12, len(runs) - 0.45, f"native Windows\nsocket {d['native_p99_ms']} ms",
+            fontsize=8.5, color=th["ink2"], va="top")
+    ax.set_yticks(range(len(runs)), [r["label"] for r in runs])
+    ax.tick_params(axis="y", labelsize=10, colors=th["ink"])
+    ax.set_ylim(-0.6, len(runs) - 0.25)
+    ax.set_xlim(0.3, 700)
+    ax.set_xticks([1, 10, 100], ["1 ms", "10 ms", "100 ms"])
+    ax.set_xlabel("99th-percentile UDP round trip on the PC, log scale   ·   2,000 probes per run",
+                  color=th["ink2"], fontsize=9.5)
+    h1 = ax.scatter([], [], s=70, color=th["s2"], label="Docker via the LAN address (robot's old path)")
+    h2 = ax.scatter([], [], s=70, color=th["s1"], label="Docker via localhost (what the relay uses)")
+    leg = ax.legend(handles=[h1, h2], loc="lower left", bbox_to_anchor=(-0.005, 1.0), ncol=2, frameon=False,
+                    fontsize=9.5, handletextpad=0.3, columnspacing=1.4)
+    for t in leg.get_texts():
+        t.set_color(th["ink"])
+    fig.suptitle("Docker Desktop's UDP path on Windows", x=0.012, ha="left", y=0.965, color=th["ink"],
+                 fontsize=13, weight="bold")
+    fig.subplots_adjust(left=0.22, right=0.985, top=0.76, bottom=0.17)
+    fig.savefig(IMG / f"udp_latency_{theme}.svg", facecolor=th["surface"], metadata={"Date": None})
+    plt.close(fig)
+
+
+def scorecard(theme: str):
+    if theme == "light":
+        c = dict(bg="#ffffff", card="#f6f8fa", stroke="#d0d7de", ink="#1f2328", ink2="#59636e",
+                 acc=["#257de0", "#00a884", "#6a4ce2"])
+    else:
+        c = dict(bg="#0d1117", card="#161b22", stroke="#30363d", ink="#e6edf3", ink2="#9198a1",
+                 acc=["#4c9df0", "#2fd6a8", "#a594f9"])
+    cards = read_link()["scorecard"]
+    w, gap, x0 = 368, 16, 24
+    body = ""
+    for i, card in enumerate(cards):
+        x, a = x0 + i * (w + gap), c["acc"][i]
+        body += f'<rect x="{x}" y="64" width="{w}" height="232" rx="14" fill="{c["card"]}" stroke="{c["stroke"]}"/>'
+        body += f'<rect x="{x}" y="64" width="{w}" height="5" rx="2.5" fill="{a}"/>'
+        body += f'<text x="{x + 20}" y="100" font-size="15" font-weight="700" fill="{c["ink"]}">{i + 1} · {card["fix"]}</text>'
+        body += (f'<text x="{x + 20}" y="120" font-size="11.5" fill="{c["ink2"]}" '
+                 f'font-family="Consolas, Menlo, monospace">{card["where"]}</text>')
+        for j, (label, before, after) in enumerate(card["metrics"]):
+            y = 160 + j * 70
+            body += f'<text x="{x + 20}" y="{y}" font-size="12" fill="{c["ink2"]}">{label}</text>'
+            body += f'<text x="{x + 20}" y="{y + 32}" font-size="17" fill="{c["ink2"]}">{before}</text>'
+            bw = 10.4 * len(before)
+            body += (f'<line x1="{x + 28 + bw}" y1="{y + 26}" x2="{x + 52 + bw}" y2="{y + 26}" stroke="{a}" '
+                     f'stroke-width="2.2" marker-end="url(#sc-{i})"/>')
+            body += f'<text x="{x + 64 + bw}" y="{y + 33}" font-size="24" font-weight="700" fill="{c["ink"]}">{after}</text>'
+    markers = "".join(f'<marker id="sc-{i}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" '
+                      f'orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="{a}"/></marker>' for i, a in enumerate(c["acc"]))
+    svg = f'''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 316" width="1200" height="316" font-family="{FONT}">
+  <defs>{markers}</defs>
+  <rect width="1200" height="316" rx="18" fill="{c["bg"]}"/>
+  <text x="24" y="40" font-size="20" font-weight="700" fill="{c["ink"]}">Network bring-up: three fixes, measured</text>
+  <text x="440" y="40" font-size="13" fill="{c["ink2"]}">same board, same router, same PC · before → after</text>
+  {body}
+</svg>'''
+    (IMG / f"link_scorecard_{theme}.svg").write_text(svg, encoding="utf-8")
+
+
 if __name__ == "__main__":
     banner()
     for theme in THEMES:
         step_response(theme)
         wake_jitter(theme)
         architecture(theme)
+        link_timeline(theme)
+        udp_latency(theme)
+        scorecard(theme)
     print("wrote", ", ".join(sorted(p.name for p in IMG.glob("*.svg"))))

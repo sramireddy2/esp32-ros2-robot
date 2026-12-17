@@ -88,7 +88,7 @@ on-target smoke test, a ROS 2 end-to-end test, and CI that builds both firmware 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/architecture_dark.svg">
-  <img alt="System architecture: core 1 runs the real-time control chain, core 0 runs Wi-Fi, micro-ROS and tools; the micro-ROS agent in Docker bridges to ROS 2" src="docs/img/architecture_light.svg" width="100%">
+  <img alt="System architecture: core 1 runs the real-time control chain, core 0 runs Wi-Fi, micro-ROS and tools; on the PC a native UDP relay feeds the micro-ROS agent in Docker, which bridges to ROS 2" src="docs/img/architecture_light.svg" width="100%">
 </picture>
 
 **The one rule that shapes the design:** nothing that can block, allocate or log is allowed on core 1. The
@@ -189,12 +189,43 @@ Host closed-loop tests ([tests/host](tests/host)) run the same controller agains
 
 | Check (`scripts/ros_e2e.sh`, from a ROS 2 node in Docker) | Result |
 |---|---|
-| Drive 0.3 m/s for exactly 2.0 s on `/cmd_vel` | 0.63–0.65 m forward · **1 mm** sideways · **0.05°** heading change |
+| Drive 0.3 m/s for exactly 2.0 s on `/cmd_vel` | 0.62–0.66 m forward · **1 mm** sideways · **0.05°** heading change (6 runs) |
 | `/odom`, `/tf`, `/joint_states` rate | 14–19 Hz (configured 20 Hz) over Wi-Fi and Docker Desktop, depending on Wi-Fi loss |
 | `/cmd_vel` delivery (best effort) | 89 of 90 messages once DDS discovery completes |
-| Agent round trip | 50–60 ms typical, 215 ms worst |
+| Agent round trip | 10–80 ms typical, ~200 ms worst |
 | Link stability | one session for the whole run, 0 publish errors, clock synced |
 | Free heap with Wi-Fi + micro-ROS | ~130 KB · app image 957 KB of a 1.875 MB OTA slot |
+
+### Network link on a real home network
+
+The first board-only setup worked on the bench, then broke the moment the board was re-plugged elsewhere on a
+mesh network. Three fixes, each measured before and after on the same board, router and PC
+(details in [engineering notes 7–9](#engineering-notes-from-bring-up); data in
+[link_measurements.json](docs/data/link_measurements.json)):
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/link_scorecard_dark.svg">
+  <img alt="Before and after for three network fixes: joining the strongest mesh node cut packet loss from 21-45 % to 6 % and raised signal from -59 to -50 dBm; retrying failed setup steps took session drops from every 30 s to none in 3 minutes and connection attempts from up to 7 to 1; the UDP relay cut the 99th-percentile round trip on the PC from 165 ms to 25 ms and missed agent pings from about 33 % to 24 %" src="docs/img/link_scorecard_light.svg" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/link_timeline_dark.svg">
+  <img alt="ROS 2 link state for 180 s after boot: rebuilding the whole session on any failure connected twice and lost both sessions; retrying the failed step connected at 40 s and stayed connected" src="docs/img/link_timeline_light.svg" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/udp_latency_dark.svg">
+  <img alt="99th-percentile UDP round trip through Docker Desktop on Windows, log scale: via the LAN address 154, 24, 214 and 165 ms across four runs; via localhost 13 ms and 25 ms in the paired runs, and 206 ms in a run with the PC at 100 % CPU; a native Windows socket 0.46 ms; the robot gives up at 250 ms" src="docs/img/udp_latency_light.svg" width="100%">
+</picture>
+
+| UDP path on the PC (2,000 probes per run) | Median | 99th percentile | Max | Lost |
+|---|---|---|---|---|
+| Native Windows socket, no Docker | 0.22 ms | 0.46 ms | 3 ms | 0 % |
+| Docker via the LAN address (robot's old path), 4 runs | 2–50 ms | 24–214 ms | 97–384 ms | 0–1.8 % |
+| Docker via localhost (the relay's path), 3 runs | 1.6–34 ms | 13–206 ms | 36–396 ms | 0–1.1 % |
+
+Docker is still slow sometimes (the 206 ms run had the PC at 100 % CPU), so the firmware fix carries the rest:
+the session survives gaps instead of being rebuilt.
 
 ## Engineering notes from bring-up
 
@@ -214,8 +245,9 @@ Every one of these was found by **measuring on the board**, then fixed and pinne
 
 **Known limits.** Under Wi-Fi traffic, core 1's wake-up still varies by up to ±150 µs (±6 µs with the radio
 idle), most likely flash-bus or kernel-lock contention from the Wi-Fi driver on core 0; tracing it is next. It has
-no measurable effect on a 1 kHz velocity loop, and the smoke test fails above ±250 µs. About a third of agent pings
-go unanswered within 250 ms while telemetry flows, never five in a row. The micro-ROS agent (Jazzy image) aborted
+no measurable effect on a 1 kHz velocity loop, and the smoke test fails above ±250 µs. About a quarter of agent pings
+go unanswered within 250 ms on this home network (Wi-Fi, plus Docker's internal hop); the robot keeps its session
+until the agent is silent for 10 s, and the wheels stop on the 300 ms command timeout regardless. The micro-ROS agent (Jazzy image) aborted
 twice during bring-up on `fastcdr BadParamException … deserialize(bool)`. It hasn't been reproduced since; Docker
 restarts it and the robot reconnects on its own.
 

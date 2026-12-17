@@ -1,0 +1,42 @@
+{
+  "_about": "Network link measurements from bring-up on 2026-12-17 (home mesh Wi-Fi, Windows 11 + Docker Desktop 4.86). Used by docs/make_figures.py.",
+
+  "session_timeline": {
+    "_source": "ESP32 `status` console sampled every 10 s for 180 s, starting right after flashing (t = 0 is boot)",
+    "sample_s": 10,
+    "runs": [
+      {
+        "label": "Before \u00b7 rebuild on any failure",
+        "states": ["waiting", "connected", "connected", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting", "connected", "waiting", "waiting", "waiting", "waiting", "waiting", "waiting"]
+      },
+      {
+        "label": "After \u00b7 retry the failed step",
+        "states": ["waiting", "waiting", "waiting", "waiting", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected", "connected"]
+      }
+    ]
+  },
+
+  "udp_latency": {
+    "_source": "UDP probe on the PC: 2,000 datagrams to an echo server, 2 ms apart, 250 ms timeout (the robot's agent-ping budget); runs in time order",
+    "native_p99_ms": 0.46,
+    "native_median_ms": 0.22,
+    "runs": [
+      {"label": "Run 1", "lan": {"median": 14.66, "p99": 154.34, "max": 231.24, "lost_pct": 0.2},
+                         "local": {"median": 1.58, "p99": 12.74, "max": 35.58, "lost_pct": 0.0, "via": "localhost, no relay"}},
+      {"label": "Run 2", "lan": {"median": 2.39, "p99": 24.14, "max": 97.43, "lost_pct": 0.0}},
+      {"label": "Run 3 · PC at 100 % CPU", "lan": {"median": 50.26, "p99": 214.35, "max": 383.59, "lost_pct": 1.8},
+                         "local": {"median": 33.56, "p99": 206.15, "max": 396.22, "lost_pct": 1.1, "via": "relay"}},
+      {"label": "Run 4", "lan": {"median": 11.60, "p99": 164.74, "max": 254.45, "lost_pct": 0.7},
+                         "local": {"median": 2.57, "p99": 24.60, "max": 157.81, "lost_pct": 0.0, "via": "relay"}}
+    ]
+  },
+
+  "scorecard": [
+    {"fix": "Join the strongest mesh node", "where": "net.c",
+     "metrics": [["packet loss to the board", "21–45 %", "6 %"], ["signal", "−59 dBm", "−50 dBm"]]},
+    {"fix": "Survive lossy links", "where": "ros_bridge.c",
+     "metrics": [["session drops", "every ~30 s", "0 in 3 min"], ["attempts to connect", "up to 7", "1"]]},
+    {"fix": "Relay past Docker's UDP proxy", "where": "udp_relay.py",
+     "metrics": [["p99 round trip on the PC", "165 ms", "25 ms"], ["agent pings missed", "~33 %", "~24 %"]]}
+  ]
+}
