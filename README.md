@@ -190,7 +190,7 @@ Host closed-loop tests ([tests/host](tests/host)) run the same controller agains
 | Check (`scripts/ros_e2e.sh`, from a ROS 2 node in Docker) | Result |
 |---|---|
 | Drive 0.3 m/s for exactly 2.0 s on `/cmd_vel` | 0.63–0.65 m forward · **1 mm** sideways · **0.05°** heading change |
-| `/odom`, `/tf`, `/joint_states` rate | 17–19 Hz (configured 20 Hz) over Wi-Fi and Docker Desktop |
+| `/odom`, `/tf`, `/joint_states` rate | 14–19 Hz (configured 20 Hz) over Wi-Fi and Docker Desktop, depending on Wi-Fi loss |
 | `/cmd_vel` delivery (best effort) | 89 of 90 messages once DDS discovery completes |
 | Agent round trip | 50–60 ms typical, 215 ms worst |
 | Link stability | one session for the whole run, 0 publish errors, clock synced |
@@ -210,6 +210,7 @@ Every one of these was found by **measuring on the board**, then fixed and pinne
 | 6 | Robot couldn't find the Wi-Fi network it could hear | The router's name had an **invisible trailing space**; provisioning trimmed it | Keep spaces, show quoted names in `scan`, auto-correct names that differ only by spacing or case | connects first time |
 | 7 | **21–45 % packet loss** (bursts to 100 %) to the board while the PC's own link was clean; ROS setup failed at the first publisher | On a **mesh network** (5 access points on one channel) the ESP32's default fast scan joins the *first* node that answers, here a farther one at -59 dBm | Scan all channels and join by signal strength ([net.c](firmware/components/net/src/net.c)) | -50 dBm, 6 % loss |
 | 8 | Sessions lost every ~30 s; rebuilding one took up to 7 attempts | Setup is ~20 reliable round trips with a 1 s limit each. One lost burst failed a step and the firmware discarded the **whole** session. Docker Desktop's UDP forwarding on Windows also misses ~30 % of agent pings | 3 s per setup step and retry a failed step inside the same session; keep the session until the agent is silent for 10 s (the wheels still stop on the 300 ms command timeout) ([ros_bridge.c](firmware/components/ros_bridge/src/ros_bridge.c)) | 1 session held through 33 % ping loss; drive test PASS |
+| 9 | Agent round trips up to ~250 ms on a LAN | Docker Desktop on Windows passes LAN UDP through a **user-space proxy**. A UDP echo container measured p99 154–214 ms, max 231–384 ms; the same echo as a native Windows socket: 0.22 ms median, 3 ms max. Kernel UDP forwarding is a Mac-only Docker Desktop setting | A native relay ([udp_relay.py](tools/udp_relay.py)) owns UDP 8888 and reaches the agent over Docker's steadier localhost path (`127.0.0.1:8889`); started by [up.ps1](scripts/up.ps1) | echo p99 154–165 → 25 ms; drive test PASS ×2 |
 
 **Known limits.** Under Wi-Fi traffic, core 1's wake-up still varies by up to ±150 µs (±6 µs with the radio
 idle), most likely flash-bus or kernel-lock contention from the Wi-Fi driver on core 0; tracing it is next. It has
@@ -220,14 +221,14 @@ restarts it and the robot reconnects on its own.
 
 ## Quick start
 
-Windows 11 + Docker Desktop; everything else runs in containers.
+Windows 11 + Docker Desktop + Python; everything except a small UDP relay runs in containers.
 
 ```powershell
 ./scripts/test.ps1                     # host unit + closed-loop tests
 ./scripts/build.ps1                    # firmware in the ESP-IDF container -> dist/bin
 ./scripts/flash.ps1 -Port COM5         # flash with esptool (pip install esptool)
 python tools/provision.py --port COM5  # Wi-Fi (2.4 GHz) + agent address, stored on the robot
-./scripts/up.ps1                       # micro-ROS agent + RViz
+./scripts/up.ps1                       # micro-ROS agent + UDP relay + RViz
 ./scripts/teleop.ps1                   # drive with the keyboard
 ```
 

@@ -1,7 +1,8 @@
 # PC side of the system. Start with ./scripts/up.ps1
 #
-#   ESP32 --(Wi-Fi, UDP 8888, XRCE-DDS)--> agent --(DDS)--> viz (RViz, robot_state_publisher)
-#                                                    \----> teleop (keyboard -> /cmd_vel)
+#   ESP32 --(Wi-Fi, UDP 8888, XRCE-DDS)--> udp_relay.py (native, Windows)
+#         --(localhost UDP 8889)--> agent --(DDS)--> viz (RViz, robot_state_publisher)
+#                                          \----> teleop (keyboard -> /cmd_vel)
 name: diffbot
 
 x-ros: &ros
@@ -30,7 +31,12 @@ services:
     environment:
       ROS_DOMAIN_ID: "0"
     ports:
-      - "8888:8888/udp"
+      # Localhost only. Docker Desktop's user-space proxy for UDP arriving on
+      # the LAN adds 150-250 ms latency spikes (measured; kernel UDP forwarding
+      # is a Mac-only setting), so the robot talks to tools/udp_relay.py on
+      # port 8888 instead, which up.ps1 starts. On Linux, publish
+      # "8888:8888/udp" directly (no relay needed).
+      - "127.0.0.1:8889:8888/udp"
     restart: unless-stopped
 
   viz:
