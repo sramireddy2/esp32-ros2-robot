@@ -1,0 +1,39 @@
+# Source of truth for the build configuration. `sdkconfig` is generated from
+# this file and is not committed.
+
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# Performance / timing
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+
+# Robustness: watchdog resets a hung task, crashes leave a core dump in flash,
+# OTA images must prove themselves healthy or get rolled back.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=3
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_COREDUMP_ENABLE_TO_FLASH=y
+CONFIG_ESP_COREDUMP_DATA_FORMAT_ELF=y
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+
+# micro-ROS over Micro XRCE-DDS, UDP over Wi-Fi. (Credentials are NOT set here:
+# they are provisioned into NVS at runtime.)
+CONFIG_MICRO_ROS_ESP_XRCE_DDS_MIDDLEWARE=y
+CONFIG_MICRO_ROS_ESP_NETIF_WLAN=y
+
+# Drive backend: on-target simulation by default.
+CONFIG_ROBOT_HAL_SIM=y
+
+# Core 1 belongs to the control loop. These tasks default to "no affinity",
+# so FreeRTOS ran them on the mostly idle core 1, where their critical
+# sections delayed the 1 kHz timer wake-up by 100-700 us under ROS traffic
+# (jitter 0.23 -> 10 us rms). Pin them to core 0 with the rest of the network stack.
+CONFIG_LWIP_TCPIP_TASK_AFFINITY_CPU0=y
+CONFIG_FREERTOS_TIMER_TASK_AFFINITY_CPU0=y
+CONFIG_PTHREAD_DEFAULT_CORE_0=y

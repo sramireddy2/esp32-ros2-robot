@@ -1,0 +1,13 @@
+menu "Network"
+
+    config NET_DEFAULT_AGENT_IP
+        string "Default micro-ROS agent IP"
+        default "192.168.1.100"
+        help
+            Used until an address is provisioned with tools/provision.py.
+
+    config NET_DEFAULT_AGENT_PORT
+        int "Default micro-ROS agent UDP port"
+        default 8888
+
+endmenu

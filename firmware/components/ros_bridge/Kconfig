@@ -1,0 +1,16 @@
+menu "ROS 2 bridge"
+
+    config ROS_ODOM_RATE_HZ
+        int "Odometry / TF / joint_states publish rate (Hz)"
+        default 20
+        range 1 100
+
+    config ROS_TASK_PRIORITY
+        int "micro-ROS task priority"
+        default 5
+
+    config ROS_TASK_STACK
+        int "micro-ROS task stack (bytes)"
+        default 16384
+
+endmenu

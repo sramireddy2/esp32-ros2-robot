@@ -1,0 +1,40 @@
+menu "Base controller"
+
+    config BASE_WHEEL_RADIUS_UM
+        int "Wheel radius (micrometres)"
+        default 32500
+
+    config BASE_TRACK_WIDTH_MM
+        int "Track width (mm)"
+        default 170
+
+    config BASE_MAX_WHEEL_SPEED_RAD_S
+        int "Max wheel speed (rad/s)"
+        default 35
+        help
+            Kept below the motors' no-load speed at nominal battery voltage so
+            the speed loop always has voltage headroom.
+
+    config BASE_MAX_LINEAR_SPEED_MM_S
+        int "Max linear speed (mm/s)"
+        default 800
+
+    config BASE_CMD_TIMEOUT_MS
+        int "Command timeout (ms)"
+        default 300
+        help
+            If no /cmd_vel arrives for this long, the base decelerates to a
+            stop (dead-man's switch for a lost Wi-Fi link or a crashed node).
+
+    config BASE_CONTROL_TASK_PRIORITY
+        int "Control task priority"
+        default 20
+        range 1 24
+
+    config BASE_ESTOP_BUTTON_GPIO
+        int "E-stop button GPIO (-1 = none)"
+        default 0
+        help
+            GPIO0 is the BOOT button on most dev boards (active low).
+
+endmenu

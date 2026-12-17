@@ -1,0 +1,69 @@
+<?xml version="1.0"?>
+<!-- Geometry matches the firmware defaults: wheel radius 32.5 mm, track width 170 mm. -->
+<robot name="diffbot">
+
+  <material name="body"><color rgba="0.15 0.35 0.75 1.0"/></material>
+  <material name="tyre"><color rgba="0.1 0.1 0.1 1.0"/></material>
+  <material name="board"><color rgba="0.05 0.45 0.25 1.0"/></material>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0.02 0 0.045" rpy="0 0 0"/>
+      <geometry><box size="0.22 0.14 0.05"/></geometry>
+      <material name="body"/>
+    </visual>
+  </link>
+
+  <!-- The ESP32 board on top, for fun. -->
+  <link name="esp32_link">
+    <visual>
+      <geometry><box size="0.055 0.028 0.004"/></geometry>
+      <material name="board"/>
+    </visual>
+  </link>
+  <joint name="esp32_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="esp32_link"/>
+    <origin xyz="0.04 0 0.072" rpy="0 0 0"/>
+  </joint>
+
+  <link name="left_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.025"/></geometry>
+      <material name="tyre"/>
+    </visual>
+  </link>
+  <joint name="left_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="left_wheel_link"/>
+    <origin xyz="0 0.085 0.0325" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="right_wheel_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="1.5708 0 0"/>
+      <geometry><cylinder radius="0.0325" length="0.025"/></geometry>
+      <material name="tyre"/>
+    </visual>
+  </link>
+  <joint name="right_wheel_joint" type="continuous">
+    <parent link="base_link"/>
+    <child link="right_wheel_link"/>
+    <origin xyz="0 -0.085 0.0325" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/>
+  </joint>
+
+  <link name="caster_link">
+    <visual>
+      <geometry><sphere radius="0.012"/></geometry>
+      <material name="tyre"/>
+    </visual>
+  </link>
+  <joint name="caster_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="caster_link"/>
+    <origin xyz="0.11 0 0.012" rpy="0 0 0"/>
+  </joint>
+</robot>

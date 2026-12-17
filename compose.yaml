@@ -1,0 +1,53 @@
+# PC side of the system. Start with ./scripts/up.ps1
+#
+#   ESP32 --(Wi-Fi, UDP 8888, XRCE-DDS)--> agent --(DDS)--> viz (RViz, robot_state_publisher)
+#                                                    \----> teleop (keyboard -> /cmd_vel)
+name: diffbot
+
+x-ros: &ros
+  image: diffbot-ros:jazzy
+  build:
+    context: docker
+    dockerfile: ros.Dockerfile
+  environment: &ros-env
+    ROS_DOMAIN_ID: "0"
+    # GUI through WSLg (Windows 11) from Docker Desktop's VM.
+    DISPLAY: ":0"
+    WAYLAND_DISPLAY: wayland-0
+    XDG_RUNTIME_DIR: /mnt/wslg/runtime-dir
+    PULSE_SERVER: /mnt/wslg/PulseServer
+    LIBGL_ALWAYS_SOFTWARE: "1"
+    QT_X11_NO_MITSHM: "1"
+  volumes:
+    - ./ros:/ros:ro
+    - /run/desktop/mnt/host/wslg/.X11-unix:/tmp/.X11-unix
+    - /run/desktop/mnt/host/wslg:/mnt/wslg
+
+services:
+  agent:
+    image: microros/micro-ros-agent:jazzy
+    command: ["udp4", "--port", "8888", "-v4"]
+    environment:
+      ROS_DOMAIN_ID: "0"
+    ports:
+      - "8888:8888/udp"
+    restart: unless-stopped
+
+  viz:
+    <<: *ros
+    command: ["ros2", "launch", "/ros/launch/view.launch.py"]
+    depends_on: [agent]
+
+  # Interactive: ./scripts/teleop.ps1
+  teleop:
+    <<: *ros
+    profiles: ["tools"]
+    stdin_open: true
+    tty: true
+    command: ["ros2", "run", "teleop_twist_keyboard", "teleop_twist_keyboard"]
+
+  # Ad-hoc ROS CLI: ./scripts/ros.ps1 topic hz /odom
+  cli:
+    <<: *ros
+    profiles: ["tools"]
+    entrypoint: ["/ros_entrypoint.sh"]

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 370" width="1200" height="370" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0f24"/><stop offset="0.55" stop-color="#121a3d"/><stop offset="1" stop-color="#1b1446"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4fa3ff"/><stop offset="0.5" stop-color="#2fe0b5"/><stop offset="1" stop-color="#a78bfa"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.82" cy="0.35" r="0.5">
+      <stop offset="0" stop-color="#2fe0b5" stop-opacity="0.18"/><stop offset="1" stop-color="#2fe0b5" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#ffffff" fill-opacity="0.05"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="370" rx="22" fill="url(#bg)"/>
+  <rect width="1200" height="370" rx="22" fill="url(#dots)"/>
+  <rect width="1200" height="370" rx="22" fill="url(#glow)"/>
+  <text x="56" y="70" font-size="13" letter-spacing="2" fill="#8f9bd0" font-family="Consolas, Menlo, monospace">ESP32 · ESP-IDF 5.5 · FREERTOS SMP · MICRO-ROS · ROS 2 JAZZY</text>
+  <text x="56" y="128" font-size="44" font-weight="700" fill="#ffffff">Real-time drive-base controller</text>
+  <text x="56" y="172" font-size="22" fill="#c9d1f5">Bare-metal C firmware that turns a dual-core ESP32 into</text>
+  <text x="56" y="202" font-size="22" fill="#c9d1f5">the motion controller of a ROS 2 differential-drive robot</text>
+  <rect x="56" y="224" width="300" height="4" rx="2" fill="url(#accent)"/>
+  <rect x="56" y="270" width="166" height="62" rx="12" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/><text x="72" y="298" font-size="21" font-weight="700" fill="url(#accent)">1 kHz</text><text x="72" y="319" font-size="12" fill="#aab3d6">core-pinned control loop</text><rect x="234" y="270" width="166" height="62" rx="12" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/><text x="250" y="298" font-size="21" font-weight="700" fill="url(#accent)">0.23 µs</text><text x="250" y="319" font-size="12" fill="#aab3d6">RMS timer jitter</text><rect x="412" y="270" width="166" height="62" rx="12" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/><text x="428" y="298" font-size="21" font-weight="700" fill="url(#accent)">0</text><text x="428" y="319" font-size="12" fill="#aab3d6">missed periods</text><rect x="590" y="270" width="166" height="62" rx="12" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.12"/><text x="606" y="298" font-size="21" font-weight="700" fill="url(#accent)">ROS 2</text><text x="606" y="319" font-size="12" fill="#aab3d6">over Wi-Fi via micro-ROS</text>
+  <rect x="800" y="70" width="360" height="232" rx="16" fill="#ffffff" fill-opacity="0.05" stroke="#ffffff" stroke-opacity="0.12"/>
+  <text x="820" y="98" font-size="12" letter-spacing="1.5" fill="#8f9bd0" font-family="Consolas, Menlo, monospace">WHEEL STEP · RECORDED ON TARGET</text>
+  <line x1="820" y1="250" x2="1140" y2="250" stroke="#ffffff" stroke-opacity="0.18"/>
+  <line x1="820" y1="109.4" x2="1140" y2="109.4" stroke="#ffffff" stroke-opacity="0.08" stroke-dasharray="3 4"/>
+  <polyline points="820.0,249.4 823.2,246.1 826.4,242.7 829.6,239.3 832.8,235.9 836.0,232.6 839.2,229.2 842.4,225.8 845.6,222.4 848.8,219.1 852.0,215.7 855.2,212.3 858.4,208.9 861.6,205.6 864.8,202.2 868.0,198.8 871.2,195.4 874.4,192.1 877.6,188.7 880.8,185.3 884.0,181.9 887.2,178.6 890.4,175.2 893.6,171.8 896.8,168.4 900.0,165.1 903.2,161.7 906.4,158.3 909.6,154.9 912.8,151.6 916.0,148.2 919.2,144.8 922.4,141.4 925.6,138.1 928.8,134.7 932.0,131.3 935.2,127.9 938.4,124.6 941.6,121.2 944.8,117.8 948.0,114.4 951.2,111.1 954.4,109.4 957.6,109.4 960.8,109.4 964.0,109.4 967.2,109.4 970.4,109.4 973.6,109.4 976.8,109.4 980.0,109.4 983.2,109.4 986.4,109.4 989.6,109.4 992.8,109.4 996.0,109.4 999.2,109.4 1002.4,109.4 1005.6,109.4 1008.8,109.4 1012.0,109.4 1015.2,109.4 1018.4,109.4 1021.6,109.4 1024.8,109.4 1028.0,109.4 1031.2,109.4 1034.4,109.4 1037.6,109.4 1040.8,109.4 1044.0,109.4 1047.2,109.4 1050.4,109.4 1053.6,109.4 1056.8,109.4 1060.0,109.4 1063.2,109.4 1066.4,109.4 1069.6,109.4 1072.8,109.4 1076.0,109.4 1079.2,109.4 1082.4,109.4 1085.6,109.4 1088.8,109.4 1092.0,109.4 1095.2,109.4 1098.4,109.4 1101.6,109.4 1104.8,109.4 1108.0,109.4 1111.2,109.4 1114.4,109.4 1117.6,109.4 1120.8,109.4 1124.0,109.4 1127.2,109.4 1130.4,109.4 1133.6,109.4 1136.8,109.4" fill="none" stroke="#8f9bd0" stroke-width="1.5" stroke-dasharray="5 4"/>
+  <polyline points="820.0,250.0 823.2,248.4 826.4,246.8 829.6,244.9 832.8,241.2 836.0,237.9 839.2,232.8 842.4,229.9 845.6,226.5 848.8,222.1 852.0,218.8 855.2,215.1 858.4,211.3 861.6,207.9 864.8,203.0 868.0,200.3 871.2,196.6 874.4,193.3 877.6,189.2 880.8,186.2 884.0,183.0 887.2,179.5 890.4,175.5 893.6,172.0 896.8,169.5 900.0,165.3 903.2,162.6 906.4,158.0 909.6,155.2 912.8,151.3 916.0,148.1 919.2,145.8 922.4,142.8 925.6,138.2 928.8,135.1 932.0,132.2 935.2,128.6 938.4,125.9 941.6,121.6 944.8,118.4 948.0,113.8 951.2,111.1 954.4,108.6 957.6,105.8 960.8,104.3 964.0,104.6 967.2,104.6 970.4,105.5 973.6,106.1 976.8,107.4 980.0,106.8 983.2,107.7 986.4,107.2 989.6,107.7 992.8,108.0 996.0,107.6 999.2,108.4 1002.4,108.4 1005.6,108.3 1008.8,108.2 1012.0,109.2 1015.2,109.0 1018.4,110.3 1021.6,110.1 1024.8,109.8 1028.0,109.6 1031.2,109.3 1034.4,108.9 1037.6,108.9 1040.8,109.1 1044.0,108.7 1047.2,109.4 1050.4,109.0 1053.6,110.4 1056.8,110.1 1060.0,109.7 1063.2,109.3 1066.4,109.2 1069.6,109.1 1072.8,108.6 1076.0,109.0 1079.2,109.6 1082.4,109.1 1085.6,110.4 1088.8,110.1 1092.0,109.8 1095.2,109.6 1098.4,109.3 1101.6,108.9 1104.8,108.9 1108.0,109.1 1111.2,108.7 1114.4,109.4 1117.6,110.6 1120.8,110.2 1124.0,109.8 1127.2,109.6 1130.4,109.3 1133.6,109.2 1136.8,108.8" fill="none" stroke="url(#accent)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="1140" y="276" font-size="12" fill="#8f9bd0" text-anchor="end">0 → 15 rad/s · 4 % overshoot · 0 % error</text>
+</svg>

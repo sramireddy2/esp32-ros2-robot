@@ -1,0 +1,50 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  host-tests:
+    name: Control core unit + closed-loop tests (ASan/UBSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: cmake -S tests/host -B build -DCMAKE_BUILD_TYPE=Debug
+      - run: cmake --build build -j
+      - run: ./build/host_tests
+
+  firmware:
+    name: Firmware build (${{ matrix.backend }})
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.7
+    strategy:
+      matrix:
+        backend: [sim, hw]
+    steps:
+      - uses: actions/checkout@v4
+      - name: micro-ROS build dependencies
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          pip install catkin_pkg colcon-common-extensions lark empy==3.3.4
+      - name: Build
+        shell: bash
+        working-directory: firmware
+        run: |
+          . $IDF_PATH/export.sh
+          if [ "${{ matrix.backend }}" = hw ]; then
+            printf 'CONFIG_ROBOT_HAL_SIM=n\nCONFIG_ROBOT_HAL_HW=y\n' >> sdkconfig.defaults
+          fi
+          idf.py build
+          idf.py size
+      - uses: actions/upload-artifact@v4
+        if: matrix.backend == 'sim'
+        with:
+          name: firmware-sim
+          path: |
+            firmware/build/flash_args
+            firmware/build/*.bin
+            firmware/build/*.elf
+            firmware/build/bootloader/bootloader.bin
+            firmware/build/partition_table/partition-table.bin

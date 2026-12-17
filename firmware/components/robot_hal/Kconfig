@@ -1,0 +1,65 @@
+menu "Robot HAL"
+
+    choice ROBOT_HAL_BACKEND
+        prompt "Drive backend"
+        default ROBOT_HAL_SIM
+        help
+            SIM runs a physics model of the motors on the ESP32 itself
+            (hardware-in-the-loop style: everything except the motors is real).
+            HW drives a TB6612FNG H-bridge and reads quadrature encoders.
+
+        config ROBOT_HAL_SIM
+            bool "Simulated motors (on-target plant model)"
+        config ROBOT_HAL_HW
+            bool "TB6612FNG + quadrature encoders"
+    endchoice
+
+    config ROBOT_BATTERY_MV
+        int "Nominal battery voltage (mV)"
+        default 7400
+
+    config ROBOT_ENCODER_TICKS_PER_REV
+        int "Encoder ticks per wheel revolution (after 4x decoding)"
+        default 1320
+        help
+            11 PPR hall encoder x 4 edges x 30:1 gearbox = 1320.
+
+    if ROBOT_HAL_HW
+        # Pin defaults avoid strapping pins (0, 2, 5, 12, 15), flash pins (6-11),
+        # UART0 (1, 3) and PSRAM pins on WROVER modules (16, 17).
+        config ROBOT_HW_STBY_GPIO
+            int "TB6612 STBY GPIO"
+            default 4
+        config ROBOT_HW_LEFT_PWM_GPIO
+            int "Left PWM GPIO"
+            default 25
+        config ROBOT_HW_LEFT_IN1_GPIO
+            int "Left IN1 GPIO"
+            default 21
+        config ROBOT_HW_LEFT_IN2_GPIO
+            int "Left IN2 GPIO"
+            default 22
+        config ROBOT_HW_RIGHT_PWM_GPIO
+            int "Right PWM GPIO"
+            default 13
+        config ROBOT_HW_RIGHT_IN1_GPIO
+            int "Right IN1 GPIO"
+            default 23
+        config ROBOT_HW_RIGHT_IN2_GPIO
+            int "Right IN2 GPIO"
+            default 19
+        config ROBOT_HW_LEFT_ENC_A_GPIO
+            int "Left encoder A GPIO"
+            default 32
+        config ROBOT_HW_LEFT_ENC_B_GPIO
+            int "Left encoder B GPIO"
+            default 33
+        config ROBOT_HW_RIGHT_ENC_A_GPIO
+            int "Right encoder A GPIO"
+            default 26
+        config ROBOT_HW_RIGHT_ENC_B_GPIO
+            int "Right encoder B GPIO"
+            default 27
+    endif
+
+endmenu

@@ -1,0 +1,9 @@
+menu "Application"
+
+    config MAIN_STATUS_LED_GPIO
+        int "Status LED GPIO (-1 = none)"
+        default 2
+        help
+            Most ESP32 DevKit boards have a blue LED on GPIO2.
+
+endmenu
