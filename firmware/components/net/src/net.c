@@ -41,11 +41,16 @@ static uint16_t s_agent_port = CONFIG_NET_DEFAULT_AGENT_PORT;
  * hash-to-element (common on Wi-Fi 6E/7 mesh systems) are then filtered out of
  * the scan and reported as "no AP found" (reason 201).
  */
-static void sta_security_defaults(wifi_config_t *wc)
+static void sta_config_defaults(wifi_config_t *wc)
 {
     wc->sta.threshold.authmode = WIFI_AUTH_WPA2_PSK; /* WPA2 or better */
     wc->sta.pmf_cfg.capable = true;                  /* required for WPA3 */
     wc->sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
+    /* Mesh and multi-AP networks: the default fast scan joins the FIRST access
+     * point that answers, which can be a distant node with a lossy backhaul.
+     * Scan every channel and join the strongest one instead. */
+    wc->sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc->sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
 }
 
 static const char *reason_hint(int reason)
@@ -133,7 +138,7 @@ esp_err_t net_init(void)
     ESP_RETURN_ON_ERROR(esp_wifi_set_mode(WIFI_MODE_STA), TAG, "mode");
 
     wifi_config_t wc = {0};
-    sta_security_defaults(&wc);
+    sta_config_defaults(&wc);
     load_settings(&wc);
     if (wc.sta.password[0] == 0) {
         wc.sta.threshold.authmode = WIFI_AUTH_OPEN;
@@ -188,7 +193,7 @@ esp_err_t net_set_wifi(const char *ssid, const char *password)
     wifi_config_t wc = {0};
     strlcpy((char *)wc.sta.ssid, ssid, sizeof(wc.sta.ssid));
     strlcpy((char *)wc.sta.password, password ? password : "", sizeof(wc.sta.password));
-    sta_security_defaults(&wc);
+    sta_config_defaults(&wc);
     if (!(password && password[0])) {
         wc.sta.threshold.authmode = WIFI_AUTH_OPEN;
     }

@@ -208,6 +208,7 @@ Every one of these was found by **measuring on the board**, then fixed and pinne
 | 4 | Healthy sessions torn down several times a minute | Link check: 100 ms ping timeout, 3 misses. Measured round trips reach 215 ms | 250 ms timeout, 5 consecutive misses; RTT and misses exported to `status` and `/diagnostics` | 1 session per run |
 | 5 | Robot silently stopped reaching the agent | After a container swap, Docker Desktop reported `8888/udp` as published with **no host socket** listening | [up.ps1](scripts/up.ps1) checks the host socket and recreates the agent | self-healing |
 | 6 | Robot couldn't find the Wi-Fi network it could hear | The router's name had an **invisible trailing space**; provisioning trimmed it | Keep spaces, show quoted names in `scan`, auto-correct names that differ only by spacing or case | connects first time |
+| 7 | **21–45 % packet loss** (bursts to 100 %) to the board while the PC's own link was clean; ROS setup failed at the first publisher | On a **mesh network** (5 access points on one channel) the ESP32's default fast scan joins the *first* node that answers, here a farther one at -59 dBm | Scan all channels and join by signal strength ([net.c](firmware/components/net/src/net.c)) | -50 dBm, 6 % loss |
 
 **Known limits.** Under Wi-Fi traffic, core 1's wake-up still varies by up to ±150 µs (±6 µs with the radio
 idle), most likely flash-bus or kernel-lock contention from the Wi-Fi driver on core 0; tracing it is next. It has
