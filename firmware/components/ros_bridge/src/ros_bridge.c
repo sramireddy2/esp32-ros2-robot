@@ -38,6 +38,37 @@ static const char *TAG = "ros";
         }                                                                              \
     } while (0)
 
+/*
+ * Entity creation over a lossy link. Each create is a reliable request/reply
+ * with a timeout; one burst of lost packets used to fail the step, and the
+ * whole session (node, every publisher and subscriber) was thrown away and
+ * rebuilt from scratch, which failed again at some other step. Instead:
+ * give each step time for the reliable stream to retransmit, and retry a
+ * failed step in the same session. rclc zero-initialises the entity before
+ * each attempt, and an entity the agent did create (reply lost) is cleaned
+ * up with the session.
+ */
+#define ENTITY_CREATION_TIMEOUT_MS 3000
+#define ENTITY_CREATION_ATTEMPTS 3
+#define CREATE_RC(expr)                                                                \
+    do {                                                                               \
+        rcl_ret_t _rc = RCL_RET_ERROR;                                                 \
+        for (int _try = 1; _try <= ENTITY_CREATION_ATTEMPTS; _try++) {                 \
+            _rc = (expr);                                                              \
+            if (_rc == RCL_RET_OK) {                                                   \
+                break;                                                                 \
+            }                                                                          \
+            rcl_reset_error();                                                         \
+            s_stats.create_retries++;                                                  \
+            ESP_LOGW(TAG, "line %d: attempt %d/%d failed (%d)", __LINE__, _try,        \
+                     ENTITY_CREATION_ATTEMPTS, (int)_rc);                              \
+        }                                                                              \
+        if (_rc != RCL_RET_OK) {                                                       \
+            ESP_LOGE(TAG, "%s failed: %d (line %d)", #expr, (int)_rc, __LINE__);       \
+            return false;                                                              \
+        }                                                                              \
+    } while (0)
+
 /* ---- entities ------------------------------------------------------------ */
 static rcl_allocator_t s_alloc;
 static rclc_support_t s_support;
@@ -272,12 +303,14 @@ static void on_diag_timer(rcl_timer_t *timer, int64_t last_call_time)
 static bool create_entities(rcl_init_options_t *init_options)
 {
     CHECK_RC(rclc_support_init_with_options(&s_support, 0, NULL, init_options, &s_alloc));
-    CHECK_RC(rclc_node_init_default(&s_node, "base_controller", "", &s_support));
+    (void)rmw_uros_set_context_entity_creation_session_timeout(rcl_context_get_rmw_context(&s_support.context),
+                                                               ENTITY_CREATION_TIMEOUT_MS);
+    CREATE_RC(rclc_node_init_default(&s_node, "base_controller", "", &s_support));
 
-    CHECK_RC(rclc_publisher_init_default(&s_pub_odom, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry), "odom"));
-    CHECK_RC(rclc_publisher_init_default(&s_pub_tf, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(tf2_msgs, msg, TFMessage), "/tf"));
-    CHECK_RC(rclc_publisher_init_default(&s_pub_joints, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, JointState), "joint_states"));
-    CHECK_RC(rclc_publisher_init_default(&s_pub_diag, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(diagnostic_msgs, msg, DiagnosticArray), "/diagnostics"));
+    CREATE_RC(rclc_publisher_init_default(&s_pub_odom, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(nav_msgs, msg, Odometry), "odom"));
+    CREATE_RC(rclc_publisher_init_default(&s_pub_tf, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(tf2_msgs, msg, TFMessage), "/tf"));
+    CREATE_RC(rclc_publisher_init_default(&s_pub_joints, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(sensor_msgs, msg, JointState), "joint_states"));
+    CREATE_RC(rclc_publisher_init_default(&s_pub_diag, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(diagnostic_msgs, msg, DiagnosticArray), "/diagnostics"));
 
     /*
      * The telemetry topics stay RELIABLE so default-QoS subscribers (RViz,
@@ -293,8 +326,8 @@ static bool create_entities(rcl_init_options_t *init_options)
     (void)rmw_uros_set_publisher_session_timeout(rcl_publisher_get_rmw_handle(&s_pub_tf), 0);
     (void)rmw_uros_set_publisher_session_timeout(rcl_publisher_get_rmw_handle(&s_pub_joints), 0);
 
-    CHECK_RC(rclc_subscription_init_best_effort(&s_sub_cmd, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist), "cmd_vel"));
-    CHECK_RC(rclc_subscription_init_default(&s_sub_estop, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Bool), "estop"));
+    CREATE_RC(rclc_subscription_init_best_effort(&s_sub_cmd, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(geometry_msgs, msg, Twist), "cmd_vel"));
+    CREATE_RC(rclc_subscription_init_default(&s_sub_estop, &s_node, ROSIDL_GET_MSG_TYPE_SUPPORT(std_msgs, msg, Bool), "estop"));
 
     CHECK_RC(rclc_timer_init_default2(&s_timer_fast, &s_support, RCL_MS_TO_NS(1000 / CONFIG_ROS_ODOM_RATE_HZ), on_fast_timer, true));
     CHECK_RC(rclc_timer_init_default2(&s_timer_diag, &s_support, RCL_MS_TO_NS(1000), on_diag_timer, true));
@@ -392,31 +425,37 @@ static void ros_task(void *arg)
 
         /*
          * Link supervision: one ping per second; the session is only declared
-         * lost after AGENT_LOST_PINGS consecutive misses (~5 s). Measured on
-         * Wi-Fi + Docker Desktop's UDP forwarding, round trips are usually
-         * 5-30 ms but single pings can exceed 100 ms under load; the original
-         * 100 ms x 3 rule recycled healthy sessions several times a minute.
+         * lost when the agent has not answered for AGENT_LOST_AFTER_MS.
+         *
+         * Why so long: tearing a session down is the expensive part. Rebuilding
+         * it takes ~20 reliable request/reply round trips, each with a 1 s
+         * creation timeout, so on a lossy link (Wi-Fi, plus Docker Desktop's
+         * UDP forwarding on Windows: ~30 % of agent pings missed, gaps of
+         * several seconds) the rebuild itself kept failing. Riding out the gap
+         * keeps the session; the reliable streams resume when packets flow.
+         * Motion safety does not depend on this: the control loop stops the
+         * wheels on its own 300 ms command timeout.
+         *
          * While a ping waits, incoming data (e.g. /cmd_vel) is still read into
          * the rmw buffers, so commands are delayed, not lost.
          */
-        enum { AGENT_PING_TIMEOUT_MS = 250, AGENT_LOST_PINGS = 5 };
+        enum { AGENT_PING_TIMEOUT_MS = 250, AGENT_PING_PERIOD_MS = 1000, AGENT_LOST_AFTER_MS = 10000 };
         TickType_t last_ping = xTaskGetTickCount();
-        int failed_pings = 0;
+        TickType_t last_answer = last_ping;
         s_stats.rtt_max_ms = 0;
-        while (failed_pings < AGENT_LOST_PINGS) {
+        while (xTaskGetTickCount() - last_answer < pdMS_TO_TICKS(AGENT_LOST_AFTER_MS)) {
             rclc_executor_spin_some(&s_exec, RCL_MS_TO_NS(5));
             vTaskDelay(pdMS_TO_TICKS(2));
-            if (xTaskGetTickCount() - last_ping > pdMS_TO_TICKS(1000)) {
+            if (xTaskGetTickCount() - last_ping > pdMS_TO_TICKS(AGENT_PING_PERIOD_MS)) {
                 last_ping = xTaskGetTickCount();
                 const int64_t t0 = esp_timer_get_time();
                 if (rmw_uros_ping_agent(AGENT_PING_TIMEOUT_MS, 1) == RMW_RET_OK) {
-                    failed_pings = 0;
+                    last_answer = xTaskGetTickCount();
                     s_stats.rtt_last_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
                     if (s_stats.rtt_last_ms > s_stats.rtt_max_ms) {
                         s_stats.rtt_max_ms = s_stats.rtt_last_ms;
                     }
                 } else {
-                    failed_pings++;
                     s_stats.ping_fails++;
                 }
             }

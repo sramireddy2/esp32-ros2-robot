@@ -54,8 +54,9 @@ static int cmd_status(int argc, char **argv)
     printf("ros        %s  agent=%s:%u  sessions=%lu  cmd_vel msgs=%lu  pub errors=%lu  clock %s\n",
            link_name(), agent, port, (unsigned long)rs.sessions, (unsigned long)rs.cmd_msgs,
            (unsigned long)rs.publish_errors, rs.time_synced ? "synced" : "unsynced");
-    printf("link       agent rtt %lu ms (max %lu ms this session), ping misses %lu\n",
-           (unsigned long)rs.rtt_last_ms, (unsigned long)rs.rtt_max_ms, (unsigned long)rs.ping_fails);
+    printf("link       agent rtt %lu ms (max %lu ms this session), ping misses %lu, setup retries %lu\n",
+           (unsigned long)rs.rtt_last_ms, (unsigned long)rs.rtt_max_ms, (unsigned long)rs.ping_fails,
+           (unsigned long)rs.create_retries);
     printf("memory     free heap %lu B, min ever %lu B\n", (unsigned long)esp_get_free_heap_size(),
            (unsigned long)esp_get_minimum_free_heap_size());
     return 0;
