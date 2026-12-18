@@ -14,6 +14,7 @@
 #include "esp_task_wdt.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "robot_hal.h"
 #include "sdkconfig.h"
@@ -30,6 +31,10 @@ static const char *TAG = "base";
 
 /* ---- task-private state (only the control task touches these) ---------- */
 static TaskHandle_t s_task;
+static volatile int8_t s_isr_core = -1;
+static SemaphoreHandle_t s_started;
+static StaticSemaphore_t s_started_buf;
+static esp_err_t s_start_err;
 static gptimer_handle_t s_timer;
 static diff_drive_geom_t s_geom;
 static wheel_ctrl_t s_wheel[2];
@@ -88,6 +93,7 @@ static void stats_reset(void)
 static bool IRAM_ATTR on_timer(gptimer_handle_t timer, const gptimer_alarm_event_data_t *edata, void *ctx)
 {
     BaseType_t woken = pdFALSE;
+    s_isr_core = (int8_t)xPortGetCoreID();
     vTaskNotifyGiveFromISR(s_task, &woken);
     return woken == pdTRUE;
 }
@@ -180,9 +186,41 @@ static void trace_record(uint32_t now_ms)
     }
 }
 
+/*
+ * Runs on the control task, i.e. on core 1. ESP-IDF allocates an interrupt on
+ * the core that registers it: when app_main (core 0) set this timer up, every
+ * 1 kHz wake-up was serviced on core 0, queued behind the Wi-Fi driver's
+ * interrupts and critical sections, and then had to cross to core 1. That was
+ * the remaining wake-up jitter under network load.
+ */
+static esp_err_t control_timer_start(void)
+{
+    const gptimer_config_t tcfg = {
+        .clk_src = GPTIMER_CLK_SRC_DEFAULT,
+        .direction = GPTIMER_COUNT_UP,
+        .resolution_hz = 1000000,
+    };
+    ESP_RETURN_ON_ERROR(gptimer_new_timer(&tcfg, &s_timer), TAG, "timer");
+    const gptimer_event_callbacks_t cbs = {.on_alarm = on_timer};
+    ESP_RETURN_ON_ERROR(gptimer_register_event_callbacks(s_timer, &cbs, NULL), TAG, "cb");
+    const gptimer_alarm_config_t alarm = {
+        .alarm_count = PERIOD_US,
+        .reload_count = 0,
+        .flags.auto_reload_on_alarm = true,
+    };
+    ESP_RETURN_ON_ERROR(gptimer_set_alarm_action(s_timer, &alarm), TAG, "alarm");
+    ESP_RETURN_ON_ERROR(gptimer_enable(s_timer), TAG, "enable");
+    return gptimer_start(s_timer);
+}
+
 static void control_task(void *arg)
 {
-    /* Wait for the timer to be started before arming the deadline checks. */
+    s_start_err = control_timer_start();
+    xSemaphoreGive(s_started);
+    if (s_start_err != ESP_OK) {
+        vTaskDelete(NULL);
+    }
+    /* Wait for the first tick before arming the deadline checks. */
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
     ESP_ERROR_CHECK(esp_task_wdt_add(NULL));
 
@@ -301,6 +339,7 @@ static void control_task(void *arg)
         s_status.cmd_age_ms = now_ms - s_safety.last_cmd_ms;
         s_status.cmd_count = s_inbox.count;
         s_status.cycles = s_stats.cycles;
+        s_status.timer_isr_core = s_isr_core;
         s_status.period_min_us = s_stats.period_min == INT32_MAX ? 0 : s_stats.period_min;
         s_status.period_max_us = s_stats.period_max;
         s_status.jitter_rms_us = s_stats.jitter_n ? (float)sqrt(s_stats.jitter_sq_sum / s_stats.jitter_n) : 0.0f;
@@ -350,27 +389,14 @@ esp_err_t base_controller_start(void)
     ESP_RETURN_ON_ERROR(gpio_config(&btn), TAG, "button");
 #endif
 
-    /* Highest application priority, pinned to the core without the Wi-Fi stack. */
+    /* Highest application priority, pinned to the core without the Wi-Fi stack.
+     * The task starts the control timer itself so its interrupt lands on core 1. */
+    s_started = xSemaphoreCreateBinaryStatic(&s_started_buf);
     const BaseType_t ok = xTaskCreatePinnedToCore(control_task, "control", 4096, NULL,
                                                   CONFIG_BASE_CONTROL_TASK_PRIORITY, &s_task, 1);
     ESP_RETURN_ON_FALSE(ok == pdPASS, ESP_ERR_NO_MEM, TAG, "task");
-
-    const gptimer_config_t tcfg = {
-        .clk_src = GPTIMER_CLK_SRC_DEFAULT,
-        .direction = GPTIMER_COUNT_UP,
-        .resolution_hz = 1000000,
-    };
-    ESP_RETURN_ON_ERROR(gptimer_new_timer(&tcfg, &s_timer), TAG, "timer");
-    const gptimer_event_callbacks_t cbs = {.on_alarm = on_timer};
-    ESP_RETURN_ON_ERROR(gptimer_register_event_callbacks(s_timer, &cbs, NULL), TAG, "cb");
-    const gptimer_alarm_config_t alarm = {
-        .alarm_count = PERIOD_US,
-        .reload_count = 0,
-        .flags.auto_reload_on_alarm = true,
-    };
-    ESP_RETURN_ON_ERROR(gptimer_set_alarm_action(s_timer, &alarm), TAG, "alarm");
-    ESP_RETURN_ON_ERROR(gptimer_enable(s_timer), TAG, "enable");
-    ESP_RETURN_ON_ERROR(gptimer_start(s_timer), TAG, "start");
+    ESP_RETURN_ON_FALSE(xSemaphoreTake(s_started, pdMS_TO_TICKS(1000)) == pdTRUE, ESP_ERR_TIMEOUT, TAG, "timer start");
+    ESP_RETURN_ON_ERROR(s_start_err, TAG, "timer");
 
     ESP_LOGI(TAG, "control loop running at %d Hz on core 1 (backend: %s, r=%.4f m, track=%.3f m)",
              1000000 / PERIOD_US, s_status.backend, s_geom.wheel_radius, s_geom.track_width);

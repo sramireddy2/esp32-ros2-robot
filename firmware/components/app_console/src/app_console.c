@@ -46,16 +46,18 @@ static int cmd_status(int argc, char **argv)
     printf("loop       %lu cycles  period %ld..%ld us  jitter %.2f us rms  exec avg %.1f / max %lu us\n",
            (unsigned long)s.cycles, (long)s.period_min_us, (long)s.period_max_us, s.jitter_rms_us, s.exec_avg_us,
            (unsigned long)s.exec_max_us);
-    printf("           overruns=%lu  missed=%lu  cmds=%lu rejected=%lu\n", (unsigned long)s.overruns,
-           (unsigned long)s.missed, (unsigned long)s.cmd_count, (unsigned long)s.cmd_rejected);
+    printf("           overruns=%lu  missed=%lu  cmds=%lu rejected=%lu  timer ISR on core %d\n", (unsigned long)s.overruns,
+           (unsigned long)s.missed, (unsigned long)s.cmd_count, (unsigned long)s.cmd_rejected, s.timer_isr_core);
     printf("network    wifi=%s ssid=\"%s\" ip=%s rssi=%d dBm reconnects=%lu\n",
            net_is_connected() ? "up" : "down", net_get_ssid(), ip, net_get_rssi(),
            (unsigned long)net_disconnect_count());
     printf("ros        %s  agent=%s:%u  sessions=%lu  cmd_vel msgs=%lu  pub errors=%lu  clock %s\n",
            link_name(), agent, port, (unsigned long)rs.sessions, (unsigned long)rs.cmd_msgs,
            (unsigned long)rs.publish_errors, rs.time_synced ? "synced" : "unsynced");
-    printf("link       agent rtt %lu ms (max %lu ms this session), ping misses %lu, setup retries %lu\n",
+    printf("link       agent rtt %lu ms (max %lu ms this session), quick pings missed %lu of %lu, "
+           "slow-link probes %lu (%lu missed), setup retries %lu\n",
            (unsigned long)rs.rtt_last_ms, (unsigned long)rs.rtt_max_ms, (unsigned long)rs.ping_fails,
+           (unsigned long)rs.pings, (unsigned long)rs.probes, (unsigned long)rs.probe_fails,
            (unsigned long)rs.create_retries);
     printf("memory     free heap %lu B, min ever %lu B\n", (unsigned long)esp_get_free_heap_size(),
            (unsigned long)esp_get_minimum_free_heap_size());

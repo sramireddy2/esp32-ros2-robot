@@ -50,6 +50,7 @@ typedef struct {
     uint32_t cycles;
     int32_t period_min_us, period_max_us;
     float jitter_rms_us; /* RMS of (period - 1000 us) */
+    int8_t timer_isr_core; /* core servicing the control-timer interrupt (-1 before the first tick) */
     uint32_t exec_max_us;
     float exec_avg_us;
     uint32_t overruns;   /* periods whose computation exceeded the budget */

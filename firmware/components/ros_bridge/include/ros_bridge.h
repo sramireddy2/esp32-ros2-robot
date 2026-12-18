@@ -34,7 +34,10 @@ typedef struct {
     uint32_t sessions;        /* successful agent sessions since boot */
     uint32_t publish_errors;
     uint32_t cmd_msgs;
-    uint32_t ping_fails;   /* agent pings without reply (link health) */
+    uint32_t pings;        /* quick agent pings (fit between two telemetry ticks) */
+    uint32_t ping_fails;   /* quick pings not answered in their window (link health) */
+    uint32_t probes;       /* full-length pings sent after 2 s without an answer */
+    uint32_t probe_fails;
     uint32_t create_retries; /* entity-creation steps retried (link health) */
     uint32_t rtt_last_ms;  /* last agent ping round trip */
     uint32_t rtt_max_ms;   /* worst agent ping round trip this session */

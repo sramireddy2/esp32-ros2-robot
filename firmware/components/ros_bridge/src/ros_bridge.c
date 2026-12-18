@@ -208,12 +208,16 @@ static void on_estop(const void *msg)
     base_controller_set_estop(b->data);
 }
 
+/* Start of the last telemetry tick: the gap until the next one is when a ping may run. */
+static int64_t s_last_tick_us;
+
 static void on_fast_timer(rcl_timer_t *timer, int64_t last_call_time)
 {
     (void)last_call_time;
     if (!timer) {
         return;
     }
+    s_last_tick_us = esp_timer_get_time();
     base_status_t st;
     base_controller_get_status(&st);
 
@@ -424,41 +428,79 @@ static void ros_task(void *arg)
                  s_stats.time_synced ? "synced" : "NOT synced");
 
         /*
-         * Link supervision: one ping per second; the session is only declared
-         * lost when the agent has not answered for AGENT_LOST_AFTER_MS.
+         * Link supervision. A ping blocks this task, so no executor timer can
+         * fire while it waits. It used to wait up to 250 ms once a second, and
+         * every timed-out ping cost the 20 Hz telemetry 5 ticks (/odom averaged
+         * 17 Hz, with 250-300 ms holes in the robot's own stamps).
          *
-         * Why so long: tearing a session down is the expensive part. Rebuilding
-         * it takes ~20 reliable request/reply round trips, each with a 1 s
-         * creation timeout, so on a lossy link (Wi-Fi, plus Docker Desktop's
-         * UDP forwarding on Windows: ~30 % of agent pings missed, gaps of
-         * several seconds) the rebuild itself kept failing. Riding out the gap
-         * keeps the session; the reliable streams resume when packets flow.
-         * Motion safety does not depend on this: the control loop stops the
-         * wheels on its own 300 ms command timeout.
+         * Now a quick ping runs in the gap after a telemetry tick and gives up
+         * before the next one is due (up to 40 ms at the default 20 Hz, less
+         * whatever publishing the tick took), so it never delays a tick.
+         *
+         * On a mesh Wi-Fi link (ICMP median 25 ms, p90 75 ms) many quick pings
+         * miss their window, and the misses come in bursts: only when nothing has answered for 2 s does the bridge send
+         * full-length 250 ms probes, once a second. Those can cost ticks, but
+         * only while the link is actually degraded.
+         *
+         * The session is declared lost only after 10 probes in a row go
+         * unanswered (as robust as the old once-a-second 250 ms ping), with a
+         * 30 s silence limit as a backstop. Tearing a
+         * session down is the expensive part: rebuilding it takes ~20 reliable
+         * request/reply round trips, and on a lossy link the rebuild itself kept
+         * failing. Riding out the gap keeps the session; the reliable streams
+         * resume when packets flow. Motion safety does not depend on this: the
+         * control loop stops the wheels on its own 300 ms command timeout.
          *
          * While a ping waits, incoming data (e.g. /cmd_vel) is still read into
          * the rmw buffers, so commands are delayed, not lost.
          */
-        enum { AGENT_PING_TIMEOUT_MS = 250, AGENT_PING_PERIOD_MS = 1000, AGENT_LOST_AFTER_MS = 10000 };
+        enum {
+            QUICK_PING_MS = 40,
+            QUICK_PING_PERIOD_MS = 500 / CONFIG_ROS_ODOM_RATE_HZ, /* every gap: they cost nothing */
+            PROBE_AFTER_MS = 2000,
+            PROBE_MS = 250,
+            PROBE_PERIOD_MS = 1000,
+            LOST_AFTER_PROBES = 10,
+            LOST_AFTER_SILENT_MS = 30000,
+        };
+        uint32_t probe_streak = 0; /* full-length probes unanswered in a row */
         TickType_t last_ping = xTaskGetTickCount();
         TickType_t last_answer = last_ping;
         s_stats.rtt_max_ms = 0;
-        while (xTaskGetTickCount() - last_answer < pdMS_TO_TICKS(AGENT_LOST_AFTER_MS)) {
+        while (probe_streak < LOST_AFTER_PROBES &&
+               xTaskGetTickCount() - last_answer < pdMS_TO_TICKS(LOST_AFTER_SILENT_MS)) {
             rclc_executor_spin_some(&s_exec, RCL_MS_TO_NS(5));
-            vTaskDelay(pdMS_TO_TICKS(2));
-            if (xTaskGetTickCount() - last_ping > pdMS_TO_TICKS(AGENT_PING_PERIOD_MS)) {
-                last_ping = xTaskGetTickCount();
+            const TickType_t now = xTaskGetTickCount();
+            /* Time left before the next telemetry tick, less a 5 ms margin. */
+            const int gap_ms = 1000 / CONFIG_ROS_ODOM_RATE_HZ - 5 -
+                               (int)((esp_timer_get_time() - s_last_tick_us) / 1000);
+            const bool degraded = now - last_answer >= pdMS_TO_TICKS(PROBE_AFTER_MS);
+            const TickType_t period = pdMS_TO_TICKS(degraded ? PROBE_PERIOD_MS : QUICK_PING_PERIOD_MS);
+            /* Probes do not wait for a gap: above ~40 Hz there is none. */
+            if ((degraded || gap_ms >= 15) && now - last_ping >= period) {
+                last_ping = now;
+                if (degraded) {
+                    s_stats.probes++;
+                } else {
+                    s_stats.pings++;
+                }
                 const int64_t t0 = esp_timer_get_time();
-                if (rmw_uros_ping_agent(AGENT_PING_TIMEOUT_MS, 1) == RMW_RET_OK) {
+                const int timeout_ms = degraded ? PROBE_MS : (gap_ms < QUICK_PING_MS ? gap_ms : QUICK_PING_MS);
+                if (rmw_uros_ping_agent(timeout_ms, 1) == RMW_RET_OK) {
                     last_answer = xTaskGetTickCount();
+                    probe_streak = 0;
                     s_stats.rtt_last_ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
                     if (s_stats.rtt_last_ms > s_stats.rtt_max_ms) {
                         s_stats.rtt_max_ms = s_stats.rtt_last_ms;
                     }
+                } else if (degraded) {
+                    s_stats.probe_fails++;
+                    probe_streak++;
                 } else {
                     s_stats.ping_fails++;
                 }
             }
+            vTaskDelay(pdMS_TO_TICKS(2));
         }
 
         ESP_LOGW(TAG, "agent lost, tearing down session");

@@ -6,7 +6,9 @@
   owns that port and passes the traffic to the agent container over localhost
   (127.0.0.1:8889). Docker Desktop's own forwarding of LAN UDP goes through a
   user-space proxy that adds 150-250 ms latency spikes; its localhost path is
-  far steadier. See the README's engineering notes.
+  far steadier. The relay also recreates the agent container if Docker loses
+  its port listener (seen after `docker restart`, i.e. after an agent crash).
+  See the README's engineering notes.
 .PARAMETER NoViz
   Agent only (no RViz window).
 #>
@@ -38,7 +40,7 @@ try {
             $name = (Get-Process -Id $owner.OwningProcess -ErrorAction SilentlyContinue).ProcessName
             Write-Warning "UDP 8888 is already taken by '$name' (an older agent container publishing 8888?). Run ./scripts/down.ps1 first."
         } else {
-            Start-Process python -ArgumentList "`"$root\tools\udp_relay.py`"" -WindowStyle Hidden `
+            Start-Process python -ArgumentList "`"$root\tools\udp_relay.py`"", "--heal" -WindowStyle Hidden `
                 -RedirectStandardOutput $relayLog -RedirectStandardError "$relayLog.err" | Out-Null
             Start-Sleep -Seconds 1
         }

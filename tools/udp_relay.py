@@ -14,16 +14,27 @@ Each robot address (IP:port, one per micro-ROS session) gets its own upstream
 socket, so the agent's replies go back to the right sender. Idle mappings are
 dropped after IDLE_S seconds.
 
-Usage: python tools/udp_relay.py [--listen 0.0.0.0:8888] [--agent 127.0.0.1:8889]
+Self-heal (--heal): after `docker restart` (and so after the agent container's
+own crash-restart), Docker Desktop can keep reporting the port as published
+while nothing listens on 127.0.0.1:8889. Windows reports that as
+ConnectionResetError on the upstream socket. If it persists for HEAL_AFTER_S,
+the relay recreates the agent container, which brings the listener back.
+
+Usage: python tools/udp_relay.py [--listen 0.0.0.0:8888] [--agent 127.0.0.1:8889] [--heal]
 """
 from __future__ import annotations
 
 import argparse
 import selectors
 import socket
+import subprocess
 import time
+from pathlib import Path
 
-IDLE_S = 120.0
+IDLE_S = 30.0          # the robot opens a new UDP port for every reachability probe
+HEAL_AFTER_S = 5.0     # agent port refusing traffic this long -> recreate the container
+HEAL_COOLDOWN_S = 60.0
+REPO = Path(__file__).resolve().parent.parent
 
 
 def addr(text: str) -> tuple[str, int]:
@@ -36,6 +47,7 @@ def main() -> None:
     ap.add_argument("--listen", type=addr, default=("0.0.0.0", 8888))
     ap.add_argument("--agent", type=addr, default=("127.0.0.1", 8889))
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--heal", action="store_true", help="recreate the agent container if its port goes dead")
     args = ap.parse_args()
 
     sel = selectors.DefaultSelector()
@@ -51,6 +63,23 @@ def main() -> None:
     log(f"relay {args.listen[0]}:{args.listen[1]} -> agent {args.agent[0]}:{args.agent[1]}")
 
     next_sweep = time.monotonic() + 10
+    refused_since: float | None = None  # start of the current run of refusals
+    last_refused = 0.0
+    last_heal = -HEAL_COOLDOWN_S
+
+    def agent_refused() -> None:
+        nonlocal refused_since, last_refused, last_heal
+        now = time.monotonic()
+        if refused_since is None or now - last_refused > 2 * HEAL_AFTER_S:  # count continuous refusals only
+            refused_since = now
+            log("agent port refused traffic (nothing listening?)")
+        last_refused = now
+        if args.heal and now - refused_since >= HEAL_AFTER_S and now - last_heal >= HEAL_COOLDOWN_S:
+            last_heal = now
+            log("agent port dead for %.0f s: recreating the agent container" % (now - refused_since))
+            subprocess.Popen(["docker", "compose", "up", "-d", "--force-recreate", "agent"], cwd=REPO,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
     while True:
         for key, _ in sel.select(timeout=1.0):
             if key.data is None:  # from a robot
@@ -69,14 +98,25 @@ def main() -> None:
                 last_seen[src] = time.monotonic()
                 try:
                     up.send(data)
+                except ConnectionResetError:
+                    agent_refused()
                 except OSError:
                     pass  # agent restarting: the robot's own retries cover it
             else:  # from the agent, for robot key.data
                 src = key.data
                 try:
                     data = key.fileobj.recv(65535)
+                except ConnectionResetError:
+                    agent_refused()
+                    continue
+                except (BlockingIOError, OSError):
+                    continue
+                if refused_since is not None:
+                    log("agent answering again")
+                    refused_since = None
+                try:
                     front.sendto(data, src)
-                except (BlockingIOError, ConnectionResetError, OSError):
+                except OSError:
                     continue
         now = time.monotonic()
         if now >= next_sweep:

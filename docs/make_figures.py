@@ -25,13 +25,13 @@ IMG = ROOT / "img"
 IMG.mkdir(exist_ok=True)
 
 # Measured on the ESP32 (worst wake-up deviation from the 1000 us period, 10 s windows).
-MEASURED_WAKE_US = [
-    ("Wi-Fi not associated", 6, "ship"),
-    ("Wi-Fi up, idle", 46, "ship"),
-    ("ROS 2 traffic, network tasks unpinned", 691, "before"),
-    ("ROS 2 traffic, network tasks on core 0", 145, "ship"),
+MEASURED_WAKE_US = [  # worst deviation; the ROS rows are under telemetry + a 20 Hz /cmd_vel stream
+    ("Wi-Fi off (reference)", 6, "ref"),
+    ("Network tasks unpinned", 691, "before"),
+    ("Network tasks on core 0", 145, "before"),
+    ("Timer interrupt on core 1 too", 7, "ship"),
 ]
-SMOKE_LIMIT_US = 250
+SMOKE_LIMIT_US = 50
 
 THEMES = {
     "light": dict(surface="#ffffff", ink="#191919", ink2="#666666", grid="#e7e7e7", axis="#c2c2c2",
@@ -107,7 +107,8 @@ def wake_jitter(theme: str):
     ax.grid(axis="x", color=th["grid"], linewidth=0.8)
     labels = [m[0] for m in MEASURED_WAKE_US][::-1]
     vals = [m[1] for m in MEASURED_WAKE_US][::-1]
-    cols = [th["s2"] if m[2] == "before" else th["s1"] for m in MEASURED_WAKE_US][::-1]
+    kind = {"before": th["s2"], "ship": th["s1"], "ref": th["ref"]}
+    cols = [kind[m[2]] for m in MEASURED_WAKE_US][::-1]
     bars = ax.barh(labels, vals, color=cols, height=0.56)
     for b in bars:  # 4 px-ish rounded data end is not available in barh; keep bars thin and flat
         b.set_edgecolor(th["surface"])
@@ -119,9 +120,9 @@ def wake_jitter(theme: str):
     ax.set_xlim(0, 820)
     ax.set_xlabel("worst wake-up deviation from the 1000 µs control period  [µs]", color=th["ink2"], fontsize=9.5)
     ax.tick_params(axis="y", labelsize=10, colors=th["ink"])
-    fig.suptitle("Core 1 timing vs. network load", x=0.012, ha="left", y=0.97, color=th["ink"], fontsize=13,
+    fig.suptitle("Core 1 timing under live ROS 2 traffic", x=0.012, ha="left", y=0.97, color=th["ink"], fontsize=13,
                  weight="bold")
-    fig.text(0.012, 0.865, "orange = before the task-affinity fix · blue = shipping configuration · 0 missed periods in every case",
+    fig.text(0.012, 0.865, "orange = earlier builds · blue = shipping · gray = radio off, for reference · 0 missed periods in every case",
              color=th["ink2"], fontsize=9.5)
     fig.subplots_adjust(left=0.32, right=0.98, top=0.8, bottom=0.17)
     fig.savefig(IMG / f"wake_jitter_{theme}.svg", facecolor=th["surface"], metadata={"Date": None})
@@ -140,7 +141,7 @@ def banner():
         pts.append(f"{x:.1f},{y:.1f}")
     ref = " ".join(f"{820 + d['t_ms'][i] / 600 * 320:.1f},{250 - d['ref_l'][i] / 16 * 150:.1f}"
                    for i in range(0, len(d["t_ms"]), 6))
-    stats = [("1 kHz", "core-pinned control loop"), ("0.23 µs", "RMS timer jitter"),
+    stats = [("1 kHz", "core-pinned control loop"), ("±7 µs", "worst wake-up, Wi-Fi busy"),
              ("0", "missed periods"), ("ROS 2", "over Wi-Fi via micro-ROS")]
     pills = ""
     for i, (big, small) in enumerate(stats):
@@ -169,7 +170,7 @@ def banner():
   <rect width="1200" height="370" rx="22" fill="url(#glow)"/>
   <text x="56" y="70" font-size="13" letter-spacing="2" fill="#8f9bd0" font-family="Consolas, Menlo, monospace">ESP32 · ESP-IDF 5.5 · FREERTOS SMP · MICRO-ROS · ROS 2 JAZZY</text>
   <text x="56" y="128" font-size="44" font-weight="700" fill="#ffffff">Real-time drive-base controller</text>
-  <text x="56" y="172" font-size="22" fill="#c9d1f5">Bare-metal C firmware that turns a dual-core ESP32 into</text>
+  <text x="56" y="172" font-size="22" fill="#c9d1f5">C firmware on FreeRTOS that turns a dual-core ESP32 into</text>
   <text x="56" y="202" font-size="22" fill="#c9d1f5">the motion controller of a ROS 2 differential-drive robot</text>
   <rect x="56" y="224" width="300" height="4" rx="2" fill="url(#accent)"/>
   {pills}

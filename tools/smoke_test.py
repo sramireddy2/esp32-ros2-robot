@@ -45,6 +45,7 @@ def parse_status(text: str) -> dict:
         "exec_max": num(r"max (\d+) us"),
         "overruns": num(r"overruns=(\d+)"),
         "missed": num(r"missed=(\d+)"),
+        "isr_core": num(r"timer ISR on core (-?\d+)"),
         "heap": num(r"free heap (\d+)"),
     }
 
@@ -119,11 +120,13 @@ def main() -> int:
               f"exec avg {s5['exec_avg']:.1f} us max {s5['exec_max']:.0f} us, "
               f"overruns {s5['overruns']:.0f}, missed {s5['missed']:.0f}, heap {s5['heap']:.0f} B")
         check(s5["missed"] == 0, "no missed control periods")
+        check(s5["isr_core"] == 1, "control-timer interrupt serviced on core 1 (not behind Wi-Fi on core 0)")
         check(s5["exec_max"] < 800, "worst-case execution time within the 800 us budget")
-        # With Wi-Fi traffic on core 0, wake-up latency on core 1 varies by up to
-        # ~150 us (measured; see README). A flash write stalls core 1 for ~1 ms and
-        # an unpinned network task on core 1 caused ~700 us spikes: both caught here.
-        check(750 <= s5["pmin"] and s5["pmax"] <= 1250, "every period within 1000 +/- 250 us (no core-1 stalls)")
+        # With the timer interrupt on core 1, wake-up latency stays within ~10 us
+        # under Wi-Fi and ROS traffic (it was ~150 us with the interrupt on core 0;
+        # see README). A flash write stalls core 1 for ~1 ms and an unpinned network
+        # task on core 1 caused ~700 us spikes: all caught here.
+        check(950 <= s5["pmin"] and s5["pmax"] <= 1050, "every period within 1000 +/- 50 us (no core-1 stalls)")
 
     print(f"\n{'PASS' if not FAILS else 'FAIL'}: {len(FAILS)} failed check(s)")
     return 1 if FAILS else 0

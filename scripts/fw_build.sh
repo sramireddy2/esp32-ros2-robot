@@ -8,7 +8,7 @@ set -euo pipefail
 mkdir -p /work/fw
 rsync -a --delete \
   --exclude build --exclude managed_components --exclude sdkconfig --exclude sdkconfig.old \
-  --exclude .defaults.stamp --exclude dependencies.lock \
+  --exclude .defaults.stamp --exclude .microros.stamp --exclude dependencies.lock \
   /src/firmware/ /work/fw/
 cd /work/fw
 
@@ -19,7 +19,18 @@ if ! cmp -s sdkconfig.defaults .defaults.stamp; then
   cp sdkconfig.defaults .defaults.stamp
 fi
 
+# The micro-ROS component only builds libmicroros.a when it is missing: edits to
+# app-colcon.meta (stream sizes, entity limits) or extra_ros_packages would be
+# silently ignored. Clean the library when those inputs change.
+MICROROS_DIR=managed_components/micro-ros__micro_ros_espidf_component
+microros_inputs() { cat app-colcon.meta; find extra_ros_packages -type f | sort | xargs cat; }
+if [ -d "$MICROROS_DIR" ] && ! microros_inputs | cmp -s - .microros.stamp; then
+  echo ">> micro-ROS configuration changed: rebuilding libmicroros (takes several minutes)"
+  make -C "$MICROROS_DIR" -f libmicroros.mk clean
+fi
+
 idf.py build
+microros_inputs > .microros.stamp
 idf.py size | tee /dist/size.txt
 
 rm -rf /dist/bin
